@@ -1,0 +1,123 @@
+/* ============================================================
+   DAX Measures Library
+   Insurance Policy & Claims Analytics
+   Organized by: Core KPIs -> Time Intelligence -> Ratios
+   ============================================================ */
+
+-- ============================================================
+-- CORE KPIs
+-- ============================================================
+
+Total GWP =
+SUM ( fact_policy_transaction[gross_written_premium] )
+
+Total Net Premium =
+SUM ( fact_policy_transaction[net_premium] )
+
+Total Incurred Claims =
+SUM ( fact_claim[incurred_amount] )
+
+Total Paid Claims =
+SUM ( fact_claim[paid_amount] )
+
+Policy Count =
+DISTINCTCOUNT ( fact_policy_transaction[policy_key] )
+
+Open Claims Count =
+CALCULATE (
+    DISTINCTCOUNT ( fact_claim[claim_id] ),
+    dim_claim_status[is_open] = TRUE
+)
+
+-- ============================================================
+-- TIME INTELLIGENCE
+-- Note: requires dim_date marked as the model's Date Table,
+-- and a relationship from fact_policy_transaction[date_key]
+-- ============================================================
+
+GWP YTD =
+TOTALYTD ( [Total GWP], dim_date[full_date] )
+
+GWP Prior Year =
+CALCULATE (
+    [Total GWP],
+    SAMEPERIODLASTYEAR ( dim_date[full_date] )
+)
+
+GWP YoY Growth % =
+VAR CurrentGWP = [Total GWP]
+VAR PriorGWP = [GWP Prior Year]
+RETURN
+    DIVIDE ( CurrentGWP - PriorGWP, PriorGWP )
+
+-- Fiscal-year variant, since UK insurers commonly report Apr–Mar
+GWP Fiscal YTD =
+CALCULATE (
+    [Total GWP],
+    DATESYTD ( dim_date[full_date], "3/31" )
+)
+
+-- Rolling 12-month GWP — useful for trend charts that shouldn't
+-- reset at calendar-year boundaries
+GWP Rolling 12M =
+CALCULATE (
+    [Total GWP],
+    DATESINPERIOD (
+        dim_date[full_date],
+        MAX ( dim_date[full_date] ),
+        -12,
+        MONTH
+    )
+)
+
+-- ============================================================
+-- RATIOS
+-- The metrics underwriters and finance actually look at first
+-- ============================================================
+
+Loss Ratio % =
+-- Incurred claims as a % of earned premium.
+-- Using net_premium as the earned-premium proxy here;
+-- a production model would split GWP into an earned-premium
+-- fact using UPR (unearned premium reserve) logic.
+DIVIDE ( [Total Incurred Claims], [Total Net Premium] )
+
+Claims Frequency =
+-- Claims per policy — a leading indicator loss ratio lags behind
+DIVIDE ( [Open Claims Count] + [Closed Claims Count], [Policy Count] )
+
+Closed Claims Count =
+CALCULATE (
+    DISTINCTCOUNT ( fact_claim[claim_id] ),
+    dim_claim_status[is_open] = FALSE
+)
+
+Average Claim Severity =
+-- Average incurred cost per claim — pairs with frequency to
+-- explain a loss ratio move (more claims vs. bigger claims)
+DIVIDE (
+    [Total Incurred Claims],
+    [Open Claims Count] + [Closed Claims Count]
+)
+
+Retention Rate % =
+-- Renewals as a % of policies that were due for renewal.
+-- Denominator intentionally excludes New Business and MTA rows.
+VAR RenewedCount =
+    CALCULATE (
+        DISTINCTCOUNT ( fact_policy_transaction[policy_key] ),
+        fact_policy_transaction[transaction_type] = "Renewal"
+    )
+VAR DueForRenewalCount =
+    CALCULATE (
+        DISTINCTCOUNT ( fact_policy_transaction[policy_key] ),
+        fact_policy_transaction[transaction_type] IN { "Renewal", "Cancellation" }
+    )
+RETURN
+    DIVIDE ( RenewedCount, DueForRenewalCount )
+
+Commission Ratio % =
+DIVIDE (
+    SUM ( fact_policy_transaction[commission_amount] ),
+    [Total GWP]
+)
