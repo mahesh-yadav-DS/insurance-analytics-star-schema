@@ -26,10 +26,10 @@ model_diagram.md     -- relationships and cardinality (text form, PBIX not inclu
 **Dimensions:**
 - `dim_date` — standard date dimension with fiscal year support (UK insurers often run April–March)
 - `dim_policy` — SCD Type 2, so premium history stays accurate even after a policyholder changes product or address
-- `dim_product`
-- `dim_customer`
-- `dim_region`
-- `dim_claim_status`
+- `dim_product` - product line and underwriting tier (Motor, Home, Life, etc.)
+- `dim_customer` — segment and tenure band; links to region for geographic rollups
+- `dim_region` — UK region, with nation (England/Scotland/Wales/NI) for high-level splits
+- `dim_claim_status` — status code plus an is_open flag, so open/closed measures don't have to filter on status text directly
 
 ## Design decisions worth explaining
 
